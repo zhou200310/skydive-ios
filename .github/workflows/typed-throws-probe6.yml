@@ -1,0 +1,63 @@
+name: typed-throws-probe6
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    steps:
+      - run: |
+          mkdir -p /tmp/t && cd /tmp/t
+          cat > s1.swift <<'EOF'
+          struct F: Error { let code: String }
+          func raise<E: Error>(_ e: E) throws(E) -> Never { throw e }
+          func t() {
+              let f: () throws(F) -> Void = { () throws(F) -> Void in try raise(F(code: "x")) }
+              _ = f
+          }
+          EOF
+          echo "== s1 generic raise in typed closure =="; swiftc -typecheck -swift-version 6 s1.swift 2>&1 | head -8
+          cat > s2.swift <<'EOF'
+          struct F: Error { let code: String }
+          func raise<E: Error>(_ e: E) throws(E) -> Never { throw e }
+          func maybe() -> F? { nil }
+          func t() throws(F) {
+              do throws(F) {
+                  _ = try maybe()
+              } catch {
+                  try raise(F(code: "y"))
+              }
+          }
+          EOF
+          echo "== s2 do throws catch helper =="; swiftc -typecheck -swift-version 6 s2.swift 2>&1 | head -8
+          cat > s3.swift <<'EOF'
+          struct F: Error { let code: String }
+          func raise<E: Error>(_ e: E) throws(E) -> Never { throw e }
+          struct S {
+              let op: @Sendable (Int) async throws(F) -> Void
+              init() {
+                  let f: @Sendable (Int) async throws(F) -> Void = { (x) async throws(F) in
+                      do throws(F) {
+                          try await S.doWork(x)
+                      } catch {
+                          try raise(error)
+                      }
+                  }
+                  op = f
+              }
+              static func doWork(_ x: Int) async throws(F) { throw F(code: "x") }
+          }
+          EOF
+          echo "== s3 async typed closure with do-catch =="; swiftc -typecheck -swift-version 6 s3.swift 2>&1 | head -8
+          cat > s4.swift <<'EOF'
+          struct F: Error { let code: String }
+          func raise<E: Error>(_ e: E) throws(E) -> Never { throw e }
+          struct S {
+              let a: () throws(F) -> Void
+              let b: (Int) throws(F) -> Int
+              init() {
+                  a = { () throws(F) in try raise(F(code: "a")) }
+                  b = { (x) throws(F) in try raise(F(code: "b")) }
+              }
+          }
+          EOF
+          echo "== s4 property assignments with explicit sig =="; swiftc -typecheck -swift-version 6 s4.swift 2>&1 | head -8
